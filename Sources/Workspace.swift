@@ -551,7 +551,7 @@ extension Workspace {
             guard let anchorPanelId,
                   let newSplitPanel = newTerminalSplit(
                     from: anchorPanelId,
-                    orientation: split.orientation.splitOrientation,
+                    orientation: split.orientation.splitAxis.splitOrientation,
                     insertFirst: false,
                     focus: false
                   ),
@@ -786,7 +786,7 @@ extension Workspace {
             guard let anchorPanelId,
                   let newSplitPanel = newTerminalSplit(
                       from: anchorPanelId,
-                      orientation: split.splitOrientation,
+                      orientation: split.splitAxis.splitOrientation,
                       insertFirst: false,
                       focus: false
                   ),

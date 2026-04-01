@@ -1,6 +1,5 @@
 import CoreGraphics
 import Foundation
-import Bonsplit
 
 enum SessionSnapshotSchema {
     static let currentVersion = 1
@@ -260,8 +259,8 @@ enum SessionSplitOrientation: String, Codable, Sendable {
     case horizontal
     case vertical
 
-    init(_ orientation: SplitOrientation) {
-        switch orientation {
+    init(_ axis: CmuxSplitAxis) {
+        switch axis {
         case .horizontal:
             self = .horizontal
         case .vertical:
@@ -269,7 +268,7 @@ enum SessionSplitOrientation: String, Codable, Sendable {
         }
     }
 
-    var splitOrientation: SplitOrientation {
+    var splitAxis: CmuxSplitAxis {
         switch self {
         case .horizontal:
             return .horizontal

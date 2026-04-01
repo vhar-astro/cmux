@@ -575,12 +575,12 @@ final class CmuxSplitDefinitionTests: XCTestCase {
 
     func testSplitOrientationHorizontal() {
         let split = CmuxSplitDefinition(direction: .horizontal, split: nil, children: [])
-        XCTAssertEqual(split.splitOrientation, .horizontal)
+        XCTAssertEqual(split.splitAxis, .horizontal)
     }
 
     func testSplitOrientationVertical() {
         let split = CmuxSplitDefinition(direction: .vertical, split: nil, children: [])
-        XCTAssertEqual(split.splitOrientation, .vertical)
+        XCTAssertEqual(split.splitAxis, .vertical)
     }
 }
 

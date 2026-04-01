@@ -1,4 +1,3 @@
-import Bonsplit
 import Combine
 import Foundation
 
@@ -110,7 +109,7 @@ struct CmuxWorkspaceDefinition: Codable, Sendable {
         layout = try container.decodeIfPresent(CmuxLayoutNode.self, forKey: .layout)
 
         if let rawColor = try container.decodeIfPresent(String.self, forKey: .color) {
-            guard let normalized = WorkspaceTabColorSettings.normalizedHex(rawColor) else {
+            guard let normalized = CmuxHexColor.normalizedHex(rawColor) else {
                 throw DecodingError.dataCorruptedError(
                     forKey: .color,
                     in: container,
@@ -207,10 +206,12 @@ struct CmuxSplitDefinition: Codable, Sendable {
         return min(0.9, max(0.1, value))
     }
 
-    var splitOrientation: SplitOrientation {
+    var splitAxis: CmuxSplitAxis {
         switch direction {
-        case .horizontal: return .horizontal
-        case .vertical: return .vertical
+        case .horizontal:
+            return .horizontal
+        case .vertical:
+            return .vertical
         }
     }
 }

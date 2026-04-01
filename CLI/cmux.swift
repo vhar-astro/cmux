@@ -1,6 +1,10 @@
 import Foundation
 import CryptoKit
+#if canImport(Darwin)
 import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 #if canImport(LocalAuthentication)
 import LocalAuthentication
 #endif
@@ -101,16 +105,7 @@ private final class CLISocketSentryTelemetry {
     }
 
     private static func currentExecutableURL() -> URL? {
-        var size: UInt32 = 0
-        _ = _NSGetExecutablePath(nil, &size)
-        if size > 0 {
-            var buffer = Array<CChar>(repeating: 0, count: Int(size))
-            if _NSGetExecutablePath(&buffer, &size) == 0 {
-                return URL(fileURLWithPath: String(cString: buffer)).standardizedFileURL
-            }
-        }
-
-        return Bundle.main.executableURL?.standardizedFileURL
+        CLIPlatformCompat.currentExecutableURL()
     }
 
     private static func parentSearchURL(for url: URL) -> URL? {
@@ -461,7 +456,7 @@ private final class ClaudeHookSessionStore {
         if fd < 0 {
             throw CLIError(message: "Failed to open Claude hook state lock: \(lockPath)")
         }
-        defer { Darwin.close(fd) }
+        defer { CLIPlatformCompat.closeFileDescriptor(fd) }
 
         if flock(fd, LOCK_EX) != 0 {
             throw CLIError(message: "Failed to lock Claude hook state: \(lockPath)")
@@ -623,6 +618,7 @@ enum SocketPasswordResolver {
     }
 
     private static func loadFromKeychain(socketPath: String) -> String? {
+#if canImport(Security) && canImport(LocalAuthentication)
         for service in keychainServices(socketPath: socketPath) {
             let authContext = LAContext()
             authContext.interactionNotAllowed = true
@@ -650,6 +646,10 @@ enum SocketPasswordResolver {
             return password
         }
         return nil
+#else
+        _ = socketPath
+        return nil
+#endif
     }
 }
 
@@ -758,7 +758,7 @@ private enum CLISocketPathResolver {
                 if path == defaultSocketPath || path == legacyDefaultSocketPath || path == fallbackSocketPath || path == stagingSocketPath {
                     continue
                 }
-                let modified = TimeInterval(st.st_mtimespec.tv_sec) + TimeInterval(st.st_mtimespec.tv_nsec) / 1_000_000_000
+                let modified = CLIPlatformCompat.fileModificationTime(st)
                 discovered.append((path: path, mtime: modified))
             }
         }
@@ -776,7 +776,7 @@ private enum CLISocketPathResolver {
         guard isSocketFile(path) else { return false }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return false }
-        defer { Darwin.close(fd) }
+        defer { CLIPlatformCompat.closeFileDescriptor(fd) }
 
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
@@ -790,7 +790,7 @@ private enum CLISocketPathResolver {
 
         let result = withUnsafePointer(to: &addr) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPtr in
-                Darwin.connect(fd, sockaddrPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+                CLIPlatformCompat.connectSocket(fd, sockaddrPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
         return result == 0
@@ -869,7 +869,7 @@ final class SocketClient {
 
     func close() {
         if socketFD >= 0 {
-            Darwin.close(socketFD)
+            CLIPlatformCompat.closeFileDescriptor(socketFD)
             socketFD = -1
         }
     }
@@ -878,7 +878,7 @@ final class SocketClient {
         guard socketFD >= 0 else { throw CLIError(message: "Not connected") }
         let payload = command + "\n"
         try payload.withCString { ptr in
-            let sent = Darwin.write(socketFD, ptr, strlen(ptr))
+            let sent = CLIPlatformCompat.writeBytes(socketFD, ptr, strlen(ptr))
             if sent < 0 {
                 throw CLIError(message: "Failed to write to socket")
             }
@@ -893,7 +893,7 @@ final class SocketClient {
             )
 
             var buffer = [UInt8](repeating: 0, count: 8192)
-            let count = Darwin.read(socketFD, &buffer, buffer.count)
+            let count = CLIPlatformCompat.readBytes(socketFD, &buffer, buffer.count)
             if count < 0 {
                 if errno == EINTR {
                     continue
@@ -954,7 +954,11 @@ final class SocketClient {
 
         let result = withUnsafePointer(to: &addr) { ptr in
             ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPtr in
-                Darwin.connect(socketFD, sockaddrPtr, socklen_t(MemoryLayout<sockaddr_un>.size))
+                CLIPlatformCompat.connectSocket(
+                    socketFD,
+                    sockaddrPtr,
+                    socklen_t(MemoryLayout<sockaddr_un>.size)
+                )
             }
         }
         if result == 0 {
@@ -962,7 +966,7 @@ final class SocketClient {
         }
 
         let connectErrno = errno
-        Darwin.close(socketFD)
+        CLIPlatformCompat.closeFileDescriptor(socketFD)
         socketFD = -1
         throw CLIError(
             message: "Failed to connect to socket at \(path) (\(String(cString: strerror(connectErrno))), errno \(connectErrno))"
@@ -1023,7 +1027,7 @@ final class SocketClient {
             attemptConnect()
         }
         source.setCancelHandler {
-            Darwin.close(watchFD)
+            CLIPlatformCompat.closeFileDescriptor(watchFD)
         }
         source.resume()
         queue.async {
@@ -1074,7 +1078,7 @@ final class SocketClient {
             checkPath()
         }
         source.setCancelHandler {
-            Darwin.close(watchFD)
+            CLIPlatformCompat.closeFileDescriptor(watchFD)
         }
         source.resume()
         queue.async {
@@ -3622,12 +3626,10 @@ struct CMUXCLI {
     }
 
     private func randomHex(byteCount: Int) throws -> String {
-        var bytes = [UInt8](repeating: 0, count: byteCount)
-        let status = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
-        guard status == errSecSuccess else {
+        guard byteCount > 0 else {
             throw CLIError(message: "failed to generate SSH relay credential")
         }
-        return bytes.map { String(format: "%02x", $0) }.joined()
+        return CLIPlatformCompat.randomHex(byteCount: byteCount)
     }
 
     private func runSSH(
@@ -9867,14 +9869,16 @@ struct CMUXCLI {
         )
 
         var address = sockaddr_in()
+#if canImport(Darwin)
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.stride)
+#endif
         address.sin_family = sa_family_t(AF_INET)
         address.sin_port = port.bigEndian
         address.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
 
         let bindResult = withUnsafePointer(to: &address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(socketDescriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.stride))
+                CLIPlatformCompat.bindSocket(socketDescriptor, $0, socklen_t(MemoryLayout<sockaddr_in>.stride))
             }
         }
         guard bindResult == 0 else { return nil }
@@ -12960,18 +12964,7 @@ struct CMUXCLI {
     }
 
     private func currentExecutablePath() -> String? {
-        var size: UInt32 = 0
-        _ = _NSGetExecutablePath(nil, &size)
-        if size > 0 {
-            var buffer = Array<CChar>(repeating: 0, count: Int(size))
-            if _NSGetExecutablePath(&buffer, &size) == 0 {
-                let path = String(cString: buffer).trimmingCharacters(in: .whitespacesAndNewlines)
-                if !path.isEmpty {
-                    return path
-                }
-            }
-        }
-        return Bundle.main.executableURL?.path ?? args.first
+        CLIPlatformCompat.currentExecutableURL()?.path ?? Bundle.main.executableURL?.path ?? args.first
     }
 
     private func resolvedExecutableURL() -> URL? {
